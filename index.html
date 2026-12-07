@@ -77,7 +77,7 @@ const COMPANY = 'Công ty CP Kim Tín Gỗ Xanh';
 const AUTO_PRINT = true;   // tự mở hộp thoại in khi tải xong
 
 const q = new URLSearchParams(location.search);
-const loai = q.get('loai'), id = q.get('id'), k = q.get('k');
+const loai = q.get('loai'), id = q.get('id'), k = q.get('k'), x = q.get('x') || 'foil';
 const $root = document.getElementById('root'), $st = document.getElementById('status');
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -212,7 +212,7 @@ ${COLS}
 async function main() {
   if (!loai || !id) { $root.innerHTML = '<div class="msg">Thiếu tham số. Ví dụ: ?loai=the&id=T10/0001&k=TOKEN hoặc ?loai=po&id=18&k=TOKEN hoặc ?loai=cq&id=127&k=TOKEN</div>'; $st.textContent = ''; return; }
   try {
-    const d = q.get('demo') ? DEMO[loai] : await (await fetch(`${API_URL}?loai=${encodeURIComponent(loai)}&id=${encodeURIComponent(id)}&k=${encodeURIComponent(k || '')}`)).json();
+    const d = q.get('demo') ? DEMO[loai] : await (await fetch(`${API_URL}?loai=${encodeURIComponent(loai)}&id=${encodeURIComponent(id)}&k=${encodeURIComponent(k || '')}&x=${encodeURIComponent(x)}`)).json();
     if (!d.ok) throw new Error(d.error);
     if (d.loai === 'the') { if (!d.data.length) throw new Error('Không tìm thấy thẻ ' + id); renderThe(d.data); $st.textContent = `Thẻ sản xuất: ${d.data.length} thẻ`; }
     else if (d.loai === 'cq') { renderCQ(d); $st.textContent = `CQ: ${d.po.po} – ${d.data.length} mã`; }
