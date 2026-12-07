@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phiếu in – Quản trị sản xuất</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  /* ===== CẤU HÌNH ===== */
+  :root { --line:#000; --muted:#555; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Times New Roman",Times,serif; font-size:12pt; color:#000; background:#e9e9e9; }
+  .toolbar { position:sticky; top:0; z-index:9; background:#1f3b57; color:#fff; padding:8px 12px; display:flex; gap:8px; align-items:center; font-family:Arial,sans-serif; font-size:14px; }
+  .toolbar button { font-size:15px; padding:8px 18px; border:0; border-radius:4px; background:#f5b301; font-weight:bold; cursor:pointer; }
+  .msg { padding:24px; font-family:Arial,sans-serif; }
+  .page { background:#fff; margin:12px auto; padding:10mm; box-shadow:0 1px 4px rgba(0,0,0,.25); page-break-after:always; }
+  .page:last-child { page-break-after:auto; }
+  .a5l { width:210mm; min-height:148mm; }   /* Thẻ SX: A5 ngang */
+  .a4l { width:297mm; min-height:210mm; }   /* PO tổng: A4 ngang */
+  .hdr { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid var(--line); padding-bottom:4px; margin-bottom:6px; }
+  .cty { font-weight:bold; font-size:11pt; text-transform:uppercase; }
+  .sub { font-size:10pt; color:var(--muted); }
+  h1 { font-size:18pt; margin:2px 0; text-align:center; text-transform:uppercase; }
+  .code { font-size:14pt; font-weight:bold; text-align:center; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { border:1px solid var(--line); padding:3px 5px; vertical-align:middle; }
+  th { background:#efefef; font-weight:bold; text-align:center; }
+  .info td.l { width:22%; font-weight:bold; background:#f7f7f7; }
+  .num { text-align:right; white-space:nowrap; }
+  .c { text-align:center; }
+  .big { font-size:15pt; font-weight:bold; }
+  .steps td { height:9mm; }
+  .sign { display:flex; justify-content:space-around; margin-top:8px; text-align:center; font-weight:bold; }
+  .sign div { width:30%; }
+  .sign i { display:block; font-weight:normal; font-size:10pt; margin-bottom:16mm; }
+  .qr { width:24mm; height:24mm; }
+  .qr img, .qr canvas { width:24mm !important; height:24mm !important; }
+  tfoot td { font-weight:bold; background:#f3f3f3; }
+  .a4l table.ct { font-size:10.5pt; }
+  /* ----- CQ (BM12/QT02-CN) ----- */
+  .cq { font-family:"Times New Roman",Times,serif; font-size:9pt; table-layout:fixed; }
+  .cq td, .cq th { padding:2px 3px; word-wrap:break-word; }
+  .cq .g { background:#92D050; font-weight:bold; text-align:center; }
+  .cq .hd td { font-weight:bold; }
+  .cq .t { text-align:center; font-weight:bold; font-size:11pt; }
+  .cq .ttl { text-align:center; font-weight:bold; font-size:13pt; height:11mm; }
+  .cq .signsp { height:15mm; }
+  .cq.data tbody td { font-family:Calibri,Arial,sans-serif; font-size:9pt; }
+  .cq.data tbody td.num, .cq.data td.d { white-space:nowrap; }
+  .cq.data thead td { font-size:8.5pt; }
+  .cq.data thead td.bm { font-size:8pt; padding:2px 0; white-space:nowrap; }
+  .cq.data thead tr:first-child td { border-top:0; }
+  .cq img.logo { width:22mm; max-width:100%; display:block; margin:auto; }
+  @media print { .cq thead.rep { display:table-header-group; } }
+  @media print {
+    body { background:#fff; }
+    .toolbar { display:none; }
+    .page { margin:0; box-shadow:none; padding:0; }
+    .a5l, .a4l { width:auto; min-height:auto; }
+    * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+</style>
+<!-- Khổ giấy được đặt động theo loại phiếu (xem setPageSize) -->
+<style id="pagesize"></style>
+</head>
+<body>
+<div class="toolbar">
+  <button onclick="window.print()">🖨 IN PHIẾU</button>
+  <span id="status">Đang tải dữ liệu…</span>
+</div>
+<div id="root"></div>
+
+<script>
+/* ===== CẤU HÌNH: dán URL Web App của Apps Script vào đây ===== */
+const API_URL = 'https://script.google.com/macros/s/AKfycbw_VJFxUN1TMWyBCDIm_7wWnRHU7kHM34Q51wa6R3Dx0ApoK6qssB61BbSd_ufZZtYilw/exec';
+const COMPANY = 'Công ty CP Kim Tín Gỗ Xanh';
+const AUTO_PRINT = true;   // tự mở hộp thoại in khi tải xong
+
+const q = new URLSearchParams(location.search);
+const loai = q.get('loai'), id = q.get('id'), k = q.get('k');
+const $root = document.getElementById('root'), $st = document.getElementById('status');
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// Số dạng VN "10.750" / "100,00" -> number
+const num = s => { s = String(s ?? '').trim(); if (!s) return 0; const n = parseFloat(s.replace(/\./g,'').replace(',','.').replace('%','')); return isNaN(n) ? 0 : n; };
+const fmt = n => n ? n.toLocaleString('vi-VN') : '';
+const setPageSize = size => document.getElementById('pagesize').textContent = `@page { size:${size}; margin:8mm; }`;
+
+/* ---------- THẺ SẢN XUẤT ---------- */
+function renderThe(list) {
+  setPageSize('A5 landscape');
+  $root.innerHTML = list.map((t, i) => {
+    const steps = String(t.cd_sx_id || '').split(',').map(s => s.trim()).filter(Boolean);
+    return `
+    <div class="page a5l">
+      <div class="hdr">
+        <div><div class="cty">${esc(COMPANY)}</div><div class="sub">${esc(t.thang_po)}</div></div>
+        <div style="flex:1"><h1>Thẻ sản xuất</h1><div class="code">Số: ${esc(t.id)}</div></div>
+        <div class="qr" id="qr${i}"></div>
+      </div>
+      <table class="info">
+        <tr><td class="l">PO</td><td>${esc(t.po_id)}</td><td class="l">Tuần SX</td><td>${esc(t.tuan_sx)}</td></tr>
+        <tr><td class="l">Mã KTG</td><td class="big">${esc(t.ma_ktg)}</td><td class="l">Mã khách hàng</td><td>${esc(t.ma_khach_hang)}</td></tr>
+        <tr><td class="l">Mã Lemon</td><td>${esc(t.ma_sp_lemon)}</td><td class="l">SL kế hoạch</td><td class="big">${fmt(num(t.sl_ke_hoach))}</td></tr>
+        <tr><td class="l">Tên sản phẩm</td><td colspan="3">${esc(t.ten_sp)}</td></tr>
+        <tr><td class="l">Ngày bắt đầu</td><td>${esc(t.ngay_bat_dau)}</td><td class="l">Ngày kết thúc</td><td>${esc(t.ngay_ket_thuc)}</td></tr>
+      </table>
+      <table class="steps" style="margin-top:6px">
+        <thead><tr><th style="width:5%">TT</th><th style="width:25%">Công đoạn</th><th>Ngày</th><th>SL đạt</th><th>SL lỗi</th><th>Người thực hiện</th><th>Ký xác nhận</th></tr></thead>
+        <tbody>${steps.map((s, j) => `<tr><td class="c">${j+1}</td><td>${esc(s)}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('')}</tbody>
+      </table>
+      <div class="sign"><div>Người lập<i>(Ký, ghi rõ họ tên)</i></div><div>Tổ trưởng<i>(Ký, ghi rõ họ tên)</i></div><div>KCS<i>(Ký, ghi rõ họ tên)</i></div></div>
+    </div>`;
+  }).join('');
+  if (window.QRCode) list.forEach((t, i) => new QRCode(document.getElementById('qr' + i), { text: t.id, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M }));
+}
+
+/* ---------- PO TỔNG ---------- */
+function renderPO(d) {
+  setPageSize('A4 landscape');
+  const po = d.po, ct = d.chi_tiet || [], the = d.the_sx || [];
+  // Gom thẻ SX theo mã KTG trong cùng PO (THE_SX.po_ct_id = po + ma_ktg)
+  const byCt = {};
+  the.forEach(t => { const g = byCt[t.ma_ktg] ||= { so_the: 0, kh: 0, th: 0 }; g.so_the++; g.kh += num(t.sl_ke_hoach); g.th += num(t.sl_thuc_hien); });
+  let tSL = 0, tCase = 0, tXuat = 0, tThe = 0, tTH = 0;
+  const rows = ct.map((r, i) => {
+    const g = byCt[r.ma_ktg] || { so_the: 0, th: 0 };
+    tSL += num(r.so_luong); tCase += num(r.case); tXuat += num(r.sl_da_xuat); tThe += g.so_the; tTH += g.th;
+    return `<tr><td class="c">${i+1}</td><td><b>${esc(r.ma_ktg)}</b></td><td>${esc(r.ma_khach_hang)}</td><td>${esc(r.ma_lemon)}</td><td>${esc(r.mo_ta)}</td>
+      <td class="num">${fmt(num(r.so_luong))}</td><td class="num">${fmt(num(r.case))}</td><td class="num">${esc(r.sp_thung)}</td>
+      <td class="num">${fmt(num(r.sl_da_xuat))}</td><td class="c">${g.so_the || ''}</td><td class="num">${fmt(g.th)}</td><td>${esc(r.trang_thai)}</td></tr>`;
+  }).join('');
+  $root.innerHTML = `
+  <div class="page a4l">
+    <div class="hdr">
+      <div><div class="cty">${esc(COMPANY)}</div><div class="sub">Ngày in: ${new Date().toLocaleString('vi-VN')}</div></div>
+      <div style="flex:1"><h1>PO tổng</h1><div class="code">${esc(po.po)}</div></div>
+      <div class="qr" id="qrpo"></div>
+    </div>
+    <table class="info">
+      <tr><td class="l">Khách hàng</td><td><b>${esc(po.khach_hang)}</b></td><td class="l">Tháng PO</td><td>${esc(po.thang_po)}</td><td class="l">Trạng thái</td><td>${esc(po.trang_thai)}</td></tr>
+      <tr><td class="l">Tổng SL sản phẩm</td><td class="big">${esc(po.so_luong_sp)}</td><td class="l">SL thùng</td><td>${esc(po.sl_thung)}</td><td class="l">Loại cont</td><td>${esc(po.loai_cont)}</td></tr>
+      <tr><td class="l">Ngày bắt đầu SX</td><td>${esc(po.ngay_bd_sx)}</td><td class="l">Ngày YC giao hàng</td><td><b>${esc(po.ngay_yc_gh)}</b></td><td class="l">Ngày hoàn thành</td><td>${esc(po.ngay_ht)}</td></tr>
+      <tr><td class="l">Ghi chú</td><td colspan="5">${esc(po.ghi_chu)}</td></tr>
+    </table>
+    <table class="ct" style="margin-top:6px">
+      <thead><tr><th>TT</th><th>Mã KTG</th><th>Mã KH</th><th>Mã Lemon</th><th>Mô tả</th><th>Số lượng</th><th>Thùng</th><th>SP/thùng</th><th>Đã xuất</th><th>Số thẻ SX</th><th>SL đã SX</th><th>Trạng thái</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="12" class="c">Chưa có dòng chi tiết</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="5" class="c">TỔNG CỘNG (${ct.length} mã)</td><td class="num">${fmt(tSL)}</td><td class="num">${fmt(tCase)}</td><td></td><td class="num">${fmt(tXuat)}</td><td class="c">${tThe || ''}</td><td class="num">${fmt(tTH)}</td><td></td></tr></tfoot>
+    </table>
+    <div class="sign"><div>Người lập<i>(Ký, ghi rõ họ tên)</i></div><div>TP Công nghệ<i>(Ký, ghi rõ họ tên)</i></div><div>TP Quản lý sản xuất<i>(Ký, ghi rõ họ tên)</i></div></div>
+  </div>`;
+  if (window.QRCode) new QRCode(document.getElementById('qrpo'), { text: po.po, width: 160, height: 160 });
+}
+
+
+/* ---------- CQ – CHỨNG NHẬN CHẤT LƯỢNG (BM12/QT02-CN) ---------- */
+const CQ_KY = [ // 4 ô ký trên đầu phiếu: [chức danh, họ tên]
+  ['P. Giám đốc', 'Lý Mạnh Báo'],
+  ['TP.Công Nghệ', 'Nguyễn Hải Anh'],
+  ['TT KTSP', ''],
+  ['CBSP/NVCN', '']
+];
+function renderCQ(d) {
+  setPageSize('A4 landscape');
+  const rows = d.data || [];
+  const day = s => String(s || '').slice(0, 10);
+  const today = new Date().toLocaleDateString('vi-VN', { day:'2-digit', month:'2-digit', year:'numeric' });
+  const span = [[3,6],[9,4],[13,5],[18,3]]; // C-H, I-L, M-Q, R-T
+  const cells = f => span.map(([_, n], i) => `<td colspan="${n}" ${f(i)}</td>`).join('');
+  const COLS = `    <colgroup>
+      <col style="width:2.8%"><col style="width:6%"><col style="width:8%"><col style="width:6.5%"><col style="width:10%"><col style="width:6.5%">
+      <col style="width:4.5%"><col style="width:6.3%"><col style="width:5.5%">
+      ${'<col style="width:3.4%">'.repeat(8)}
+      <col style="width:4.6%"><col style="width:5.4%"><col style="width:6.7%">
+    </colgroup>`;
+  const body = rows.map((r, i) => `<tr>
+    <td class="c">${i+1}</td><td>${esc(r.khach_hang)}</td><td>${esc(r.po_id)}</td><td>${esc(r.po_kh)}</td>
+    <td>${esc(r.ma_lemon)}</td><td>${esc(r.ma_ktg || r.ma_khach_hang)}</td><td class="num">${fmt(num(r.sl_sp_cap_cq || r.so_luong))}</td>
+    <td class="c d">${esc(day(r.ngay_sx))}</td><td class="c d">${esc(day(r.thoi_gian_xh))}</td>
+    <td class="c"></td><td class="c">${esc(r.bm_05)}</td><td class="c"></td><td class="c">${esc(r.bm_07)}</td>
+    <td class="c">${esc(r.bm_08)}</td><td class="c">${esc(r.bm_09)}</td><td class="c"></td><td class="c"></td>
+    <td class="c">${esc(r.kiem_mau)}</td><td class="c">${esc(r.ket_luan)}</td><td class="c d">${esc(day(r.thoi_gian_bc))}</td></tr>`).join('');
+  $root.innerHTML = `
+  <div class="page a4l">
+  <table class="cq">
+${COLS}
+    <tbody class="hd">
+      <tr><td colspan="2" rowspan="5"><img class="logo" src="logo.png" alt="logo"></td>
+        <td colspan="6">BM12/QT02-CN - v01</td><td colspan="4">Lần sửa đổi:01</td><td colspan="5">Ngày hiệu lực: </td><td colspan="3">Ngày in phiếu: ${today} - Appsheet_QLCL</td></tr>
+      <tr>${cells(i => `class="t">${esc(CQ_KY[i][0])}`)}</tr>
+      <tr>${cells(() => `class="signsp">`)}</tr>
+      <tr>${cells(i => `class="t">${esc(CQ_KY[i][1])}`)}</tr>
+      <tr><td colspan="18" class="ttl">CHỨNG NHẬN CHẤT LƯỢNG CHO TỪNG LÔ HÀNG ( CQ )</td></tr>
+    </tbody>
+  </table>
+  <table class="cq data" style="border-top:0">
+    ${COLS}
+    <thead class="rep">
+      <tr><td colspan="20" class="g">SỔ THEO DÕI CHỨNG NHẬN CHẤT LƯỢNG CHO TỪNG LÔ HÀNG</td></tr>
+      <tr class="g"><td rowspan="2" class="g">Stt</td><td rowspan="2" class="g">Khách hàng</td><td rowspan="2" class="g">PO</td><td rowspan="2" class="g">PO khách hàng</td>
+        <td rowspan="2" class="g">Mã Lemon</td><td rowspan="2" class="g">Mã khách hàng</td><td rowspan="2" class="g">Số lượng</td><td rowspan="2" class="g">Ngày sản xuất</td><td rowspan="2" class="g">Ngày xuất</td>
+        <td colspan="8" class="g">Các loại hồ sơ cần xem xét theo QT02-CN</td><td rowspan="2" class="g">Kiểm mẫu</td><td rowspan="2" class="g">Kết luận</td><td class="g">Báo cáo</td></tr>
+      <tr>${['BM04','BM05','BM06','BM07','BM08','BM09','BM10','BM11'].map(b => `<td class="g bm">${b}</td>`).join('')}<td class="g">Ngày</td></tr>
+    </thead>
+    <tbody>${body || '<tr><td colspan="20" class="c">PO này chưa có dữ liệu CQ</td></tr>'}</tbody>
+  </table>
+  </div>`;
+}
+
+/* ---------- TẢI DỮ LIỆU ---------- */
+async function main() {
+  if (!loai || !id) { $root.innerHTML = '<div class="msg">Thiếu tham số. Ví dụ: ?loai=the&id=T10/0001&k=TOKEN hoặc ?loai=po&id=18&k=TOKEN hoặc ?loai=cq&id=127&k=TOKEN</div>'; $st.textContent = ''; return; }
+  try {
+    const d = q.get('demo') ? DEMO[loai] : await (await fetch(`${API_URL}?loai=${encodeURIComponent(loai)}&id=${encodeURIComponent(id)}&k=${encodeURIComponent(k || '')}`)).json();
+    if (!d.ok) throw new Error(d.error);
+    if (d.loai === 'the') { if (!d.data.length) throw new Error('Không tìm thấy thẻ ' + id); renderThe(d.data); $st.textContent = `Thẻ sản xuất: ${d.data.length} thẻ`; }
+    else if (d.loai === 'cq') { renderCQ(d); $st.textContent = `CQ: ${d.po.po} – ${d.data.length} mã`; }
+    else { renderPO(d); $st.textContent = `PO tổng: ${d.po.po} – ${(d.chi_tiet||[]).length} mã`; }
+    document.title = ({ the:'The SX ', po:'PO ', cq:'CQ ' })[d.loai] + (d.po ? d.po.po : id);
+    if (AUTO_PRINT && !q.get('noprint')) setTimeout(() => window.print(), 600);
+  } catch (e) { $root.innerHTML = `<div class="msg" style="color:#b00">Lỗi: ${esc(e.message)}</div>`; $st.textContent = ''; }
+}
+
+/* Dữ liệu mẫu để xem thử bố cục: thêm &demo=1 vào URL */
+const DEMO = {
+  cq: { ok:true, loai:'cq', po:{ id:'127', po:'Marco CT 1026 -01' }, data: [
+    ['VL1PS216','566302911036024',120],['VL3CB10','566302911037019',300],['VL3CB2','566302911037003',144],
+    ['VL3CB5','566302911037012',240],['VL3CB8','566302911037015',240],['VL3CB9','566302911037017',288]
+  ].map(([m, l, n]) => ({ khach_hang:'MARCO', po_id:'Marco CT 1026 -01', po_kh:'241007-CT', ma_lemon:l, ma_ktg:m, sl_sp_cap_cq:String(n), ngay_sx:'06/11/2026', thoi_gian_xh:'', bm_05:'Đạt', bm_07:'Đạt', bm_08:'Đạt', bm_09:'Đạt', kiem_mau:'AQL 6.5', ket_luan:'Thông qua', thoi_gian_bc:'30/11/2026 00:00:00' })) },
+  the: { ok:true, loai:'the', data:[{ id:'T10/0001', po_id:'CROWN 1026-01', thang_po:'Tháng 10 năm 2026', po_ct_id:'CROWN 1026-01VL157', ma_ktg:'VL157', cd_sx_id:'Cưa, Đục, Dán cạnh, Dán mặt-Đóng gói', ma_sp_lemon:'566302641033011', ten_sp:'KNC MDF VL157 10708.00 phủ màu gỗ anh đào, 5" x 7" x 0.6"', ma_khach_hang:'VL157', sl_ke_hoach:'838', tuan_sx:'Tuần 1', ngay_bat_dau:'01/10/2026', ngay_ket_thuc:'03/10/2026' }] },
+  po: { ok:true, loai:'po', po:{ id:'18', thang_po:'Tháng 09 năm 2026', khach_hang:'T.E.H', po:'KT-TEH 0726-485-019', so_luong_sp:'10.750', sl_thung:'433', loai_cont:"20'DC", ngay_bd_sx:'12/09/2026', ngay_yc_gh:'26/09/2026', ngay_ht:'04/11/2026', ghi_chu:'', trang_thai:'Đã cấp CQ' },
+    chi_tiet:[ { id:'KT-TEH 0726-485-019_VL368', po_ct_id:'KT-TEH 0726-485-019VL368', ma_lemon:'566302801033053', ma_khach_hang:'VAL368', ma_ktg:'VL368', mo_ta:'', so_luong:'2400', case:'60', sp_thung:'40', sl_da_xuat:'2400', trang_thai:'Hoàn thành' },
+               { id:'KT-TEH 0726-485-019_VL379', po_ct_id:'KT-TEH 0726-485-019VL379', ma_lemon:'566302801033061', ma_khach_hang:'VAL379', ma_ktg:'VL379', mo_ta:'', so_luong:'2520', case:'84', sp_thung:'30', sl_da_xuat:'', trang_thai:'Đang SX' } ],
+    the_sx:[ { ma_ktg:'VL368', sl_ke_hoach:'2400', sl_thuc_hien:'2400' }, { ma_ktg:'VL379', sl_ke_hoach:'1260', sl_thuc_hien:'1260' }, { ma_ktg:'VL379', sl_ke_hoach:'1260', sl_thuc_hien:'800' } ] }
+};
+main();
+</script>
+</body>
+</html>
