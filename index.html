@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Phiếu in – Quản trị sản xuất</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <style>
   /* ===== CẤU HÌNH ===== */
   :root { --line:#000; --muted:#555; }
@@ -66,6 +67,7 @@
 <body>
 <div class="toolbar">
   <button onclick="window.print()">🖨 IN PHIẾU</button>
+  <button id="btnXlsx" onclick="taiExcelCQ()" style="display:none;background:#21a366;color:#fff">📥 TẢI EXCEL</button>
   <span id="status">Đang tải dữ liệu…</span>
 </div>
 <div id="root"></div>
@@ -208,6 +210,81 @@ ${COLS}
   </div>`;
 }
 
+
+/* ---------- XUẤT EXCEL CQ (giống mẫu BM12/QT02-CN của AppSheet) ---------- */
+async function taiExcelCQ() {
+  const d = window.__CQ; if (!d) return;
+  if (!window.ExcelJS) { alert('Chưa tải được thư viện Excel, kiểm tra mạng rồi thử lại.'); return; }
+  const btn = document.getElementById('btnXlsx'); btn.disabled = true; btn.textContent = '⏳ Đang tạo…';
+  try {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('PO_TONG', { views: [{ showGridLines: false }] });
+    ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      margins: { left: 0.25, right: 0.25, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }, printTitlesRow: '7:8' };
+    const W = [6.4,14.3,14.1,13.1,16,10.9,8.7,11.9,8.7,6,6,6,6,6,6,6,6,9,13.3,16];
+    W.forEach((w, i) => ws.getColumn(i + 1).width = w);
+    [13.5,20.25,49.5,20.25,36.75,18,18,18].forEach((h, i) => ws.getRow(i + 1).height = h);
+    const TNR = (sz, b) => ({ name: 'Times New Roman', size: sz, bold: !!b });
+    const C = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    const thin = { style: 'thin' }, BOX = { top: thin, left: thin, bottom: thin, right: thin };
+    const GREEN = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF92D050' } };
+    const put = (ref, v, font, align, fill) => { const c = ws.getCell(ref); c.value = v; if (font) c.font = font; c.alignment = align || C; if (fill) c.fill = fill; return c; };
+    const today = new Date(), p2 = n => String(n).padStart(2, '0');
+    const ngayIn = `${p2(today.getDate())}/${p2(today.getMonth()+1)}/${today.getFullYear()}`;
+    // Khung đầu
+    ['A1:B5','C1:H1','I1:L1','M1:Q1','R1:T1','C2:H2','I2:L2','M2:Q2','R2:T2','C3:H3','I3:L3','M3:Q3','R3:T3',
+     'C4:H4','I4:L4','M4:Q4','R4:T4','C5:T5','A6:T6'].forEach(m => ws.mergeCells(m));
+    const L = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    put('C1', 'BM12/QT02-CN - v01', TNR(9, 1), L); put('I1', 'Lần sửa đổi:01', TNR(9, 1), L);
+    put('M1', 'Ngày hiệu lực: ', TNR(9, 1), L); put('R1', `Ngày in phiếu: ${ngayIn} - Appsheet_QLCL`, TNR(9, 1), L);
+    ['C','I','M','R'].forEach((col, i) => { put(col + '2', CQ_KY[i][0], TNR(12, 1)); put(col + '4', CQ_KY[i][1], TNR(12, 1)); });
+    put('C5', 'CHỨNG NHẬN CHẤT LƯỢNG CHO TỪNG LÔ HÀNG ( CQ )', TNR(13, 1));
+    put('A6', 'SỔ THEO DÕI CHỨNG NHẬN CHẤT LƯỢNG CHO TỪNG LÔ HÀNG', TNR(10, 1), C, GREEN);
+    // Tiêu đề bảng
+    const H = ['Stt','Khách hàng','PO','PO khách hàng','Mã Lemon','Mã khách\n hàng','Số lượng','Ngày sản xuất','Ngày xuất'];
+    H.forEach((h, i) => { const col = String.fromCharCode(65 + i); ws.mergeCells(`${col}7:${col}8`); put(col + '7', h, TNR(9, 1), C, GREEN); });
+    ws.mergeCells('J7:Q7'); put('J7', 'Các loại hồ sơ cần xem xét theo QT02-CN', TNR(9, 1), C, GREEN);
+    ['BM04','BM05','BM06','BM07','BM08','BM09','BM10','BM11'].forEach((b, i) => put(String.fromCharCode(74 + i) + '8', b, TNR(9, 1), C, GREEN));
+    ws.mergeCells('R7:R8'); put('R7', 'Kiểm mẫu', TNR(9, 1), C, GREEN);
+    ws.mergeCells('S7:S8'); put('S7', 'Kết luận', TNR(9, 1), C, GREEN);
+    put('T7', 'Báo cáo', TNR(9, 1), C, GREEN); put('T8', 'Ngày', TNR(9, 1), C, GREEN);
+    // Dữ liệu
+    const toDate = s => { const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])) : (s || null); };
+    const rows = d.data || [];
+    rows.forEach((r, i) => {
+      const row = ws.getRow(9 + i);
+      row.values = [i + 1, r.khach_hang, r.po_id, r.po_kh, r.ma_lemon, r.ma_ktg || r.ma_khach_hang,
+        num(r.sl_sp_cap_cq || r.so_luong), toDate(r.ngay_sx), toDate(r.thoi_gian_xh),
+        null, r.bm_05 || null, null, r.bm_07 || null, r.bm_08 || null, r.bm_09 || null, null, null,
+        r.kiem_mau, r.ket_luan, toDate(r.thoi_gian_bc)];
+      row.eachCell({ includeEmpty: true }, (c, n) => {
+        c.font = { name: 'Calibri', size: 11 };
+        c.alignment = { vertical: 'middle', horizontal: [2,3,4,5,6].includes(n) ? 'left' : (n === 7 ? 'right' : 'center') };
+        if ([8, 9, 20].includes(n) && c.value instanceof Date) c.numFmt = 'dd/mm/yyyy';
+        if (n === 5) c.numFmt = '@';
+        if (n === 7) c.numFmt = '#,##0';
+      });
+    });
+    // Kẻ khung toàn bảng
+    const last = 8 + Math.max(rows.length, 1);
+    for (let r = 1; r <= last; r++) for (let c = 1; c <= 20; c++) ws.getRow(r).getCell(c).border = BOX;
+    // Logo
+    try {
+      const buf = await (await fetch('logo.png')).arrayBuffer();
+      const id = wb.addImage({ buffer: buf, extension: 'png' });
+      ws.addImage(id, { tl: { col: 0.25, row: 0.6 }, ext: { width: 120, height: 124 } });
+    } catch (e) { console.log('Không chèn được logo', e); }
+    ws.pageSetup.printArea = `A1:T${last}`;
+    // Tải về
+    const stamp = `${p2(today.getDate())}${p2(today.getMonth()+1)}${today.getFullYear()}${p2(today.getHours())}${p2(today.getMinutes())}${p2(today.getSeconds())}`;
+    const name = `${String(d.po.po).replace(/[\\\/:*?"<>|]/g, '-')}-${stamp}.xlsx`;
+    const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  } catch (e) { alert('Lỗi tạo Excel: ' + e.message); }
+  finally { btn.disabled = false; btn.textContent = '📥 TẢI EXCEL'; }
+}
+
 /* ---------- TẢI DỮ LIỆU ---------- */
 async function main() {
   if (!loai || !id) { $root.innerHTML = '<div class="msg">Thiếu tham số. Ví dụ: ?loai=the&id=T10/0001&k=TOKEN hoặc ?loai=po&id=18&k=TOKEN hoặc ?loai=cq&id=127&k=TOKEN</div>'; $st.textContent = ''; return; }
@@ -215,10 +292,11 @@ async function main() {
     const d = q.get('demo') ? DEMO[loai] : await (await fetch(`${API_URL}?loai=${encodeURIComponent(loai)}&id=${encodeURIComponent(id)}&k=${encodeURIComponent(k || '')}&x=${encodeURIComponent(x)}`)).json();
     if (!d.ok) throw new Error(d.error);
     if (d.loai === 'the') { if (!d.data.length) throw new Error('Không tìm thấy thẻ ' + id); renderThe(d.data); $st.textContent = `Thẻ sản xuất: ${d.data.length} thẻ`; }
-    else if (d.loai === 'cq') { renderCQ(d); $st.textContent = `CQ: ${d.po.po} – ${d.data.length} mã`; }
+    else if (d.loai === 'cq') { renderCQ(d); window.__CQ = d; document.getElementById('btnXlsx').style.display = ''; $st.textContent = `CQ: ${d.po.po} – ${d.data.length} mã`; }
     else { renderPO(d); $st.textContent = `PO tổng: ${d.po.po} – ${(d.chi_tiet||[]).length} mã`; }
     document.title = ({ the:'The SX ', po:'PO ', cq:'CQ ' })[d.loai] + (d.po ? d.po.po : id);
-    if (AUTO_PRINT && !q.get('noprint')) setTimeout(() => window.print(), 600);
+    if (q.get('excel') && d.loai === 'cq') { setTimeout(taiExcelCQ, 300); }
+    else if (AUTO_PRINT && !q.get('noprint')) setTimeout(() => window.print(), 600);
   } catch (e) { $root.innerHTML = `<div class="msg" style="color:#b00">Lỗi: ${esc(e.message)}</div>`; $st.textContent = ''; }
 }
 
